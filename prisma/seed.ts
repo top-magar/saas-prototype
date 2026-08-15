@@ -798,10 +798,15 @@ async function main() {
     },
   });
 
+  // Get variant for the order item
+  const wirelessEarbudsVariant = await prisma.productVariant.findFirst({ 
+    where: { productId: wirelessEarbuds.id } 
+  });
+
   await prisma.orderItem.create({
     data: {
       orderId: order2.id,
-      productVariantId: wirelessEarbuds.variants[0]?.id || (await prisma.productVariant.findFirst({ where: { productId: wirelessEarbuds.id } }))!.id,
+      productVariantId: wirelessEarbudsVariant!.id,
       productName: 'Wireless Earbuds Pro',
       variantName: 'Black',
       quantity: 1,
