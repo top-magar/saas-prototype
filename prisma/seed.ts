@@ -145,17 +145,19 @@ async function main() {
 
   // Create organizations
   const org1 = await prisma.organization.upsert({
-    where: { name: 'Tech Gadgets Inc' },
+    where: { id: 'org_tech_gadgets' },
     update: {},
     create: {
+      id: 'org_tech_gadgets',
       name: 'Tech Gadgets Inc',
     },
   });
 
   const org2 = await prisma.organization.upsert({
-    where: { name: 'Fashion Boutique LLC' },
+    where: { id: 'org_fashion_boutique' },
     update: {},
     create: {
+      id: 'org_fashion_boutique',
       name: 'Fashion Boutique LLC',
     },
   });
