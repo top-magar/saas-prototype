@@ -1,0 +1,657 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================
+// AUTH & ORGANIZATION MODELS
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  name          String?
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  memberships Membership[]
+
+  @@index([email])
+}
+
+model Organization {
+  id               String   @id @default(cuid())
+  name             String
+  stripeCustomerId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  stores       Store[]
+  memberships  Membership[]
+  subscription Subscription?
+
+  @@index([name])
+}
+
+model Membership {
+  id             String    @id @default(cuid())
+  userId         String
+  organizationId String
+  roleId         String
+  invitedAt      DateTime  @default(now())
+  acceptedAt     DateTime?
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id])
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+  @@index([userId])
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique // owner, admin, manager, staff
+  permissions String[] // Array of permission strings
+
+  memberships Membership[]
+
+  @@index([name])
+}
+
+// ============================================
+// STORE & SUBSCRIPTION MODELS
+// ============================================
+
+model Store {
+  id             String   @id @default(cuid())
+  organizationId String
+  slug           String   @unique
+  name           String
+  status         String   @default("active") // active, suspended, archived
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  settings      StoreSettings?
+  products      Product[]
+  categories    Category[]
+  collections   Collection[]
+  customers     Customer[]
+  orders        Order[]
+  discounts     Discount[]
+  shippingZones ShippingZone[]
+  webhookEvents WebhookEvent[]
+  carts         Cart[]
+
+  @@index([organizationId])
+  @@index([slug])
+  @@index([status])
+}
+
+model StoreSettings {
+  id             String   @id @default(cuid())
+  storeId        String   @unique
+  logo           String?
+  favicon        String?
+  primaryColor   String   @default("#000000")
+  secondaryColor String   @default("#ffffff")
+  description    String?
+  heroTitle      String?
+  heroSubtitle   String?
+  contactEmail   String?
+  contactPhone   String?
+  socialLinks    Json? // { twitter, facebook, instagram, linkedin }
+  currency       String   @default("USD")
+  taxRate        Decimal  @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId])
+}
+
+model SubscriptionPlan {
+  id            String   @id @default(cuid())
+  name          String   @unique // starter, growth, pro
+  displayName   String
+  description   String?
+  price         Int // Price in cents
+  interval      String // month, year
+  productLimit  Int?
+  staffLimit    Int?
+  features      String[]
+  stripePriceId String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  subscriptions Subscription[]
+
+  @@index([name])
+  @@index([interval])
+}
+
+model Subscription {
+  id                   String    @id @default(cuid())
+  organizationId       String    @unique
+  planId               String
+  status               String    @default("trialing") // trialing, active, past_due, canceled, unpaid
+  currentPeriodStart   DateTime
+  currentPeriodEnd     DateTime
+  cancelAt             DateTime?
+  canceledAt           DateTime?
+  stripeSubscriptionId String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan         SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@index([organizationId])
+  @@index([planId])
+  @@index([status])
+}
+
+// ============================================
+// PRODUCT MODELS
+// ============================================
+
+model Product {
+  id              String   @id @default(cuid())
+  storeId         String
+  name            String
+  slug            String
+  description     String?
+  richDescription String?  @db.Text
+  status          String   @default("draft") // draft, active, archived
+  sku             String?
+  barcode         String?
+  price           Decimal  @db.Decimal(12, 2)
+  compareAtPrice  Decimal? @db.Decimal(12, 2)
+  cost            Decimal? @db.Decimal(12, 2)
+  weight          Decimal? @db.Decimal(10, 2)
+  seoTitle        String?
+  seoDescription  String?
+  tags            String[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  store              Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  images             ProductImage[]
+  options            ProductOption[]
+  variants           ProductVariant[]
+  categories         Category[]
+  collectionProducts CollectionProduct[]
+
+  @@unique([storeId, slug])
+  @@index([storeId])
+  @@index([status])
+  @@index([slug])
+}
+
+model ProductImage {
+  id        String   @id @default(cuid())
+  productId String
+  url       String
+  altText   String?
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+}
+
+model ProductOption {
+  id        String   @id @default(cuid())
+  productId String
+  name      String // e.g., "Size", "Color"
+  values    String[] // e.g., ["S", "M", "L"] or ["Red", "Blue"]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product  Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variants ProductVariant[]
+
+  @@index([productId])
+}
+
+model ProductVariant {
+  id                String   @id @default(cuid())
+  productId         String
+  optionId          String?
+  sku               String?
+  barcode           String?
+  price             Decimal? @db.Decimal(12, 2)
+  compareAtPrice    Decimal? @db.Decimal(12, 2)
+  cost              Decimal? @db.Decimal(12, 2)
+  inventoryQuantity Int      @default(0)
+  lowStockThreshold Int      @default(5)
+  reservedQuantity  Int      @default(0)
+  weight            Decimal? @db.Decimal(10, 2)
+  optionValue       String? // e.g., "S / Red"
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  option         ProductOption?  @relation(fields: [optionId], references: [id])
+  inventoryItems InventoryItem[]
+  orderItems     OrderItem[]
+  cartItems      CartItem[]
+
+  @@index([productId])
+  @@index([sku])
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  storeId     String
+  name        String
+  slug        String
+  description String?
+  parentId    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  store    Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryHierarchy")
+  products Product[]
+
+  @@unique([storeId, slug])
+  @@index([storeId])
+  @@index([parentId])
+}
+
+// Note: Store.categories is already defined above
+
+model Collection {
+  id             String   @id @default(cuid())
+  storeId        String
+  name           String
+  slug           String
+  description    String?
+  image          String?
+  type           String   @default("manual") // manual, automatic
+  conditions     Json? // For automatic collections
+  seoTitle       String?
+  seoDescription String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  store              Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  collectionProducts CollectionProduct[]
+
+  @@unique([storeId, slug])
+  @@index([storeId])
+}
+
+model CollectionProduct {
+  id           String   @id @default(cuid())
+  collectionId String
+  productId    String
+  position     Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  product    Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, productId])
+  @@index([collectionId])
+  @@index([productId])
+}
+
+// ============================================
+// INVENTORY MODELS
+// ============================================
+
+model InventoryItem {
+  id          String   @id @default(cuid())
+  variantId   String
+  adjustment  Int
+  reason      String // sale, return, adjustment, restock
+  referenceId String? // orderId, etc.
+  note        String?
+  createdAt   DateTime @default(now())
+
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@index([variantId])
+  @@index([referenceId])
+}
+
+// ============================================
+// CUSTOMER MODELS
+// ============================================
+
+model Customer {
+  id          String   @id @default(cuid())
+  storeId     String
+  email       String
+  name        String?
+  phone       String?
+  totalOrders Int      @default(0)
+  totalSpent  Decimal  @default(0) @db.Decimal(12, 2)
+  tags        String[]
+  notes       String?  @db.Text
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  store     Store             @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  addresses CustomerAddress[]
+  orders    Order[]
+
+  @@unique([storeId, email])
+  @@index([storeId])
+  @@index([email])
+}
+
+model CustomerAddress {
+  id         String   @id @default(cuid())
+  customerId String
+  type       String   @default("shipping") // shipping, billing
+  isDefault  Boolean  @default(false)
+  firstName  String
+  lastName   String
+  company    String?
+  address1   String
+  address2   String?
+  city       String
+  state      String?
+  postalCode String
+  country    String
+  phone      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+// ============================================
+// ORDER MODELS
+// ============================================
+
+model Order {
+  id                String    @id @default(cuid())
+  storeId           String
+  orderNumber       String
+  customerId        String?
+  status            String    @default("pending") // pending, paid, processing, shipped, delivered, cancelled, refunded
+  paymentStatus     String    @default("pending") // pending, paid, failed, refunded, partially_refunded
+  fulfillmentStatus String    @default("unfulfilled") // unfulfilled, partial, fulfilled
+  subtotal          Decimal   @db.Decimal(12, 2)
+  discountTotal     Decimal   @default(0) @db.Decimal(12, 2)
+  taxTotal          Decimal   @default(0) @db.Decimal(12, 2)
+  shippingTotal     Decimal   @default(0) @db.Decimal(12, 2)
+  total             Decimal   @db.Decimal(12, 2)
+  currency          String    @default("USD")
+  notes             String?   @db.Text
+  customerEmail     String
+  customerName      String?
+  shippingAddress   Json?
+  billingAddress    Json?
+  shippedAt         DateTime?
+  cancelledAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  store               Store                @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customer            Customer?            @relation(fields: [customerId], references: [id])
+  items               OrderItem[]
+  events              OrderEvent[]
+  payments            Payment[]
+  refunds             Refund[]
+  discountRedemptions DiscountRedemption[]
+
+  @@unique([storeId, orderNumber])
+  @@index([storeId])
+  @@index([customerId])
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id               String   @id @default(cuid())
+  orderId          String
+  productVariantId String
+  productName      String
+  variantName      String?
+  quantity         Int
+  price            Decimal  @db.Decimal(12, 2)
+  total            Decimal  @db.Decimal(12, 2)
+  createdAt        DateTime @default(now())
+
+  order          Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id])
+
+  @@index([orderId])
+  @@index([productVariantId])
+}
+
+model OrderEvent {
+  id        String   @id @default(cuid())
+  orderId   String
+  type      String // created, paid, shipped, cancelled, refunded, etc.
+  message   String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([type])
+}
+
+model Payment {
+  id                    String   @id @default(cuid())
+  orderId               String
+  amount                Decimal  @db.Decimal(12, 2)
+  currency              String   @default("USD")
+  status                String   @default("pending") // pending, succeeded, failed, refunded
+  stripePaymentIntentId String?
+  stripeChargeId        String?
+  method                String? // card, bank_transfer, etc.
+  metadata              Json?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  refunds Refund[]
+
+  @@index([orderId])
+  @@index([stripePaymentIntentId])
+  @@index([status])
+}
+
+model Refund {
+  id             String   @id @default(cuid())
+  paymentId      String
+  orderId        String
+  amount         Decimal  @db.Decimal(12, 2)
+  reason         String?
+  stripeRefundId String?
+  createdAt      DateTime @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
+  @@index([orderId])
+  @@index([stripeRefundId])
+}
+
+// Note: Payment.refunds is already defined above
+
+// ============================================
+// DISCOUNT MODELS
+// ============================================
+
+model Discount {
+  id                   String    @id @default(cuid())
+  storeId              String
+  code                 String
+  type                 String // percentage, fixed, free_shipping
+  value                Decimal   @db.Decimal(12, 2)
+  minOrderValue        Decimal?  @db.Decimal(12, 2)
+  maxDiscountAmount    Decimal?  @db.Decimal(12, 2)
+  startsAt             DateTime?
+  endsAt               DateTime?
+  usageLimit           Int?
+  usedCount            Int       @default(0)
+  appliesToProducts    String[] // Product IDs
+  appliesToCollections String[] // Collection IDs
+  isActive             Boolean   @default(true)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  store       Store                @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  redemptions DiscountRedemption[]
+
+  @@unique([storeId, code])
+  @@index([storeId])
+  @@index([code])
+  @@index([isActive])
+}
+
+model DiscountRedemption {
+  id         String   @id @default(cuid())
+  discountId String
+  orderId    String
+  amount     Decimal  @db.Decimal(12, 2)
+  createdAt  DateTime @default(now())
+
+  discount Discount @relation(fields: [discountId], references: [id], onDelete: Cascade)
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, discountId])
+  @@index([discountId])
+  @@index([orderId])
+}
+
+// ============================================
+// SHIPPING MODELS
+// ============================================
+
+model ShippingZone {
+  id        String   @id @default(cuid())
+  storeId   String
+  name      String
+  countries String[] // List of country codes
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  store Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  rates ShippingRate[]
+
+  @@index([storeId])
+}
+
+model ShippingRate {
+  id            String   @id @default(cuid())
+  zoneId        String
+  name          String
+  type          String   @default("flat") // flat, free, weight_based
+  price         Decimal? @db.Decimal(12, 2)
+  minOrderValue Decimal? @db.Decimal(12, 2)
+  maxOrderValue Decimal? @db.Decimal(12, 2)
+  minWeight     Decimal? @db.Decimal(10, 2)
+  maxWeight     Decimal? @db.Decimal(10, 2)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  zone ShippingZone @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+  @@index([zoneId])
+}
+
+// ============================================
+// CART MODELS
+// ============================================
+
+model Cart {
+  id         String   @id @default(cuid())
+  storeId    String
+  token      String   @unique
+  customerId String?
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  store Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  items CartItem[]
+
+  @@index([token])
+  @@index([expiresAt])
+}
+
+// Note: Store.carts is already defined above
+
+model CartItem {
+  id        String   @id @default(cuid())
+  cartId    String
+  variantId String
+  quantity  Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cart    Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, variantId])
+  @@index([cartId])
+  @@index([variantId])
+}
+
+// ============================================
+// SYSTEM MODELS
+// ============================================
+
+model WebhookEvent {
+  id            String    @id @default(cuid())
+  storeId       String?
+  type          String
+  stripeEventId String    @unique
+  payload       Json
+  processed     Boolean   @default(false)
+  processedAt   DateTime?
+  error         String?
+  createdAt     DateTime  @default(now())
+
+  store Store? @relation(fields: [storeId], references: [id])
+
+  @@index([type])
+  @@index([processed])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String?
+  action         String
+  resourceType   String
+  resourceId     String?
+  metadata       Json?
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+}
